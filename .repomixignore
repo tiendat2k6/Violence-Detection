@@ -1,0 +1,64 @@
+# ==========================================
+# REPOMIX IGNORE CONFIG - AI PROJECT CLEANUP
+# ==========================================
+
+# 1. Repomix Output Files
+repomix-output.*
+
+# 2. Model Weights & Checkpoints (Rất nặng, LLM không đọc được binary)
+*.pt
+*.pth
+*.onnx
+*.engine
+*.weights
+*.bin
+*.safetensors
+*.pkl
+*.h5
+checkpoints/
+weights/
+models_store/
+
+# 3. Data, Media & Test Videos
+data/
+dataset/
+datasets/
+videos/
+runs/
+wandb/
+outputs/
+logs/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.log
+
+# 4. Python Environment & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+
+# 5. IDEs, OS & Configs chứa thông tin nhạy cảm
+.git/
+.github/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+*.env
+
+# 6. Build & Dist artifacts
+build/
+dist/
+*.egg-info/

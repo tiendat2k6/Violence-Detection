@@ -1,0 +1,7 @@
+# 1. Trọng số Fusion do train_fusion.py đã xuất ra
+fusion_weights:
+  b: -3.0939693450927734
+  w_interaction: -4.548666477203369
+  w_pose: 7.493772983551025
+  w_rgb: 7.917215824127197
+

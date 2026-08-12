@@ -1,0 +1,10 @@
+numpy==2.5.2
+opencv_python==5.0.0.93
+pandas==3.0.5
+PyYAML==6.0.3
+scikit_learn==1.9.0
+streamlit==1.61.1
+torch==2.13.0
+tqdm==4.70.0
+ultralytics==8.4.118
+lap>=0.5.12
