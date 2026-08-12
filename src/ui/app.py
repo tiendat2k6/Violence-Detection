@@ -90,11 +90,29 @@ with col_metrics:
 # 6. Xử lý luồng Video/Webcam Input
 cap = None
 if mode == "Video File Upload":
-    uploaded_file = st.sidebar.file_uploader("Tải lên file video (.mp4, .avi)", type=["mp4", "avi"])
+    # Bổ sung key để Streamlit tự động quản lý State file
+    uploaded_file = st.sidebar.file_uploader(
+        "Tải lên file video (.mp4, .avi)", 
+        type=["mp4", "avi"], 
+        key="video_uploader_widget"
+    )
+    
+    # Thêm nút bấm Reset nhanh trên Sidebar nếu muốn đổi video tức thì
+    if st.sidebar.button("🔄 Đổi Video / Reset App"):
+        st.cache_data.clear()
+        st.rerun()
+
     if uploaded_file is not None:
+        
         temp_path = ROOT / "temp_video.mp4"
+        
+        # Đóng cap cũ nếu đang mở để tránh bị khóa file đĩa trên Windows
+        if 'cap' in locals() and cap is not None:
+            cap.release()
+            
         with open(temp_path, "wb") as f:
             f.write(uploaded_file.read())
+            
         cap = cv2.VideoCapture(str(temp_path))
 else:
     run_webcam = st.sidebar.checkbox("Bật/Tắt Webcam")
@@ -126,11 +144,11 @@ if cap is not None and cap.isOpened():
 
         # Convert màu hiển thị chuẩn trên Streamlit
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        frame_placeholder.image(frame_rgb, channels="RGB", width="stretch")
+        frame_placeholder.image(frame_rgb, channels="RGB", width=640)
         
         # Cập nhật thanh Metric rủi ro
         risk_gauge.metric(label="Chỉ số Rủi ro hiện tại", value=f"{risk * 100:.1f}%")
             
-        time.sleep(0.01)
+        # time.sleep(0.01)
 
     cap.release()
