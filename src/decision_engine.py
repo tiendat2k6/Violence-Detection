@@ -66,33 +66,36 @@ class GatedDecisionEngine:
                                 overlap_n, sudden_n, density_n])
         return float(np.mean(normalized))
 
-    def gated_fusion(self, score_rgb, score_pose, vector_interaction, pose_conf_array):
-        mean_pose_conf = np.mean(pose_conf_array)
+    def gated_fusion(self, score_rgb, score_pose, score_interaction, pose_conf=1.0):
+        # Ép kiểu dữ liệu về float thuần tránh lỗi array truth value
+        s_rgb = float(np.squeeze(score_rgb)) if score_rgb is not None else 0.0
+        s_pose = float(np.squeeze(score_pose)) if score_pose is not None else 0.0
+        p_conf = float(np.squeeze(pose_conf)) if pose_conf is not None else 1.0
 
-        w_rgb_adaptive = self.w_rgb
-        w_pose_adaptive = self.w_pose
+        # Gọi hàm chuẩn hóa 7D gốc của Đạt
+        s_inter = self._compute_score_interaction(score_interaction)
 
-        if mean_pose_conf < 0.4:
-            w_pose_adaptive *= 0.1
-            w_rgb_adaptive += (self.w_pose * 0.9)
+        # Adaptive Logic: Nếu pose_conf < 0.4 (bị che khuất), chuyển 90% trọng số pose sang RGB
+        w_rgb_eff = self.w_rgb
+        w_pose_eff = self.w_pose
+        if p_conf < 0.4:
+            w_rgb_eff += self.w_pose * 0.9
+            w_pose_eff *= 0.1
 
-        score_interaction = self._compute_score_interaction(vector_interaction)
+        # Tính toán hợp nhất tuyến tính có trọng số + Sigmoid
+        z = (w_rgb_eff * s_rgb) + (w_pose_eff * s_pose) + (self.w_interaction * s_inter) + self.b
+        raw_risk = float(self.sigmoid(z))
 
-        net_input = (w_rgb_adaptive * score_rgb +
-                     w_pose_adaptive * score_pose +
-                     self.w_interaction * score_interaction +
-                     self.b)
-        risk_t = self.sigmoid(net_input)
+        # Lọc mượt EMA
+        self.ema_risk = float(self.alpha * raw_risk + (1 - self.alpha) * self.ema_risk)
 
-        self.ema_risk = self.alpha * risk_t + (1 - self.alpha) * self.ema_risk
-
+        # Đếm cửa sổ tích lũy K
+        is_alerting = False
         if self.ema_risk > self.threshold:
             self.consecutive_windows += 1
+            if self.consecutive_windows >= self.K:
+                is_alerting = True
         else:
             self.consecutive_windows = max(0, self.consecutive_windows - 1)
 
-        alert = False
-        if self.consecutive_windows >= self.K:
-            alert = True
-
-        return risk_t, self.ema_risk, alert
+        return self.ema_risk, is_alerting

@@ -1,7 +1,6 @@
-# 1. Trọng số Fusion do train_fusion.py đã xuất ra
+# Cấu hình trọng số Fusion theo phương pháp Domain Expert Heuristics
 fusion_weights:
-  b: -3.0939693450927734
-  w_interaction: -4.548666477203369
-  w_pose: 7.493772983551025
-  w_rgb: 7.917215824127197
-
+  w_rgb: 0.4
+  w_pose: 0.4
+  w_interaction: 0.2
+  b: -0.1

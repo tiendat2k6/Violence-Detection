@@ -20,47 +20,44 @@ class RealTimeInferenceLoop:
         self.alert_counter = 0
         self.is_alerting = False
 
+
     def process_stream(self, frame_stream, fps=15, resolution=(640, 480)):
-        """
-        Vòng lặp xử lý chính nhận frame liên tục từ Stream/Webcam
-        """
         for frame in frame_stream:
-            # Đức làm mờ mặt trực tiếp trên frame thô ở bước này để bảo vệ quyền riêng tư
-            # frame_blurred = self.pose_module.blur_faces(frame)
             self.frame_buffer.append(frame)
             
-            # Cửa sổ trượt trích xuất khi đủ frame (Ví dụ: mỗi 15 frames ~ 1 giây)
             if len(self.frame_buffer) >= 15:
-                window = list(self.frame_buffer)[-15:] # Lấy 15 frames gần nhất
+                window = list(self.frame_buffer)[-15:]
                 
-                # 1. Gọi module của ĐỨC lấy Pose data và confidence score
+                # 1. Trích xuất Pose và Confidence
                 pose_data, pose_conf = self.pose_module.extract(window)
                 
-                # 2. Gọi module của ANH lấy điểm số nhánh RGB
+                # 2. Tính score từ nhánh Pose-LSTM (ĐÃ BỔ SUNG BƯỚC NÀY)
+                score_pose = self.pose_module.predict_pose(pose_data)
+                
+                # 3. Tính score từ nhánh MoViNet RGB
                 score_rgb = self.rgb_model.predict(window)
                 
-                # 3. Gọi module của ĐẠT lấy đặc trưng tương tác và tính toán Fusion Risk
-                score_interaction = self.tracking_module.get_interaction(pose_data)
+                # 4. Trích xuất đặc trưng 7D
+                score_interaction = self.tracking_module.extract_features(pose_data)
                 
-                # Gated Late Fusion tính toán ra Risk tổng hợp cuối cùng
-                risk = self.decision_engine.gated_fusion(
-                    score_rgb, pose_data, score_interaction, pose_conf
+                # 5. Gated Fusion (Truyền đúng 4 tham số chuẩn: score_rgb, score_pose, score_interaction, pose_conf)
+                # BÓC TÁCH ĐỦ RISK VÀ IS_ALERTING:
+                risk, is_alerting = self.decision_engine.gated_fusion(
+                    score_rgb, score_pose, score_interaction, pose_conf
                 )
                 
-                # 4. Logic Smoothing & Alert bằng cửa sổ trượt K
+                # 6. Smoothing & Alert
                 if risk > self.threshold_alert:
                     self.alert_counter += 1
                 else:
                     self.alert_counter = max(0, self.alert_counter - 1)
                 
-                # Kích hoạt trạng thái Alert và đóng gói clip
                 if self.alert_counter >= self.K and not self.is_alerting:
                     self.is_alerting = True
                     self.retention_mgr.save_suspicious_clip(self.frame_buffer, fps, resolution)
                 elif self.alert_counter == 0:
                     self.is_alerting = False
                 
-                # Thực hiện kiểm tra định kỳ dọn dẹp bộ nhớ lưu trữ
                 self.retention_mgr.enforce_retention_policy()
                 
                 yield frame, risk, self.is_alerting, pose_data

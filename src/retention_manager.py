@@ -11,16 +11,24 @@ class RetentionManager:
 
     def save_suspicious_clip(self, frame_buffer, fps, resolution):
         """Đóng gói và lưu một đoạn clip ngắn từ frame_buffer xuống máy."""
+        if len(frame_buffer) == 0:
+            return None
+
+        # Tự động lấy chuẩn Width x Height thực tế từ Frame đầu tiên
+        h, w = frame_buffer[0].shape[:2]
+        real_resolution = (w, h)
+
         timestamp = int(time.time())
         filename = f"alert_{timestamp}.mp4"
         filepath = os.path.join(self.storage_dir, filename)
         
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(filepath, fourcc, fps, resolution)
+        out = cv2.VideoWriter(filepath, fourcc, fps, real_resolution)
         
         for frame in frame_buffer:
             out.write(frame)
         out.release()
+        
         print(f"[RetentionManager] Đã lưu clip nghi ngờ: {filepath}")
         return filepath
 

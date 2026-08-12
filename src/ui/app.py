@@ -54,10 +54,16 @@ retention_mgr = RetentionManager()
 tracking_engine = InteractionFeatureExtractor()
 decision_engine = GatedDecisionEngine(merged_decision_config)
 
-# Service này load file weights .pth thật trong outputs/
-inference_service = InferenceService(
-    pose_weights_path=str(ROOT / "outputs" / "lstm_multi_dataset.pth")
-)
+# Bọc hàm khởi tạo bằng @st.cache_resource để Streamlit chỉ nạp weights 1 lần duy nhất
+@st.cache_resource
+def load_inference_service():
+    return InferenceService(
+        movinet_weights_path=str(ROOT / "outputs" / "movinet_a0_best.pth"),
+        pose_weights_path=str(ROOT / "outputs" / "lstm_multi_dataset.pth")
+    )
+
+# Gọi hàm khởi tạo
+inference_service = load_inference_service()
 
 # Gắn toàn bộ module thật vào Main Loop
 loop_engine = RealTimeInferenceLoop(
@@ -120,7 +126,7 @@ if cap is not None and cap.isOpened():
 
         # Convert màu hiển thị chuẩn trên Streamlit
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        frame_placeholder.image(frame_rgb, channels="RGB", use_container_width=True)
+        frame_placeholder.image(frame_rgb, channels="RGB", width="stretch")
         
         # Cập nhật thanh Metric rủi ro
         risk_gauge.metric(label="Chỉ số Rủi ro hiện tại", value=f"{risk * 100:.1f}%")
