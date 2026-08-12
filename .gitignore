@@ -1,4 +1,26 @@
+# Python Bytecode & Cache
+__pycache__/
+*.py[cod]
+
+# Virtual Environment
 .venv/
 venv/
-__pycache__/
-*.pyc
+
+# Large Files & Model Weights (Không push file nặng)
+outputs/
+*.pth
+*.pt
+*.onnx
+*.weights
+
+# Datasets & Video Test Output
+data/
+*.mp4
+*.avi
+*.npy
+temp_video.mp4
+
+# Logs & Workspace Output
+wandb/
+repomix-output.xml
+.vscode/
