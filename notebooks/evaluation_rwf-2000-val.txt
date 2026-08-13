@@ -1,0 +1,18 @@
+==================================================
+📊 BÁO CÁO ĐÁNH GIÁ ĐỊNH LƯỢNG - DATASET: RWF-2000-Val
+==================================================
+[Chỉ số Chính xác Mô hình]
+- Accuracy  : 56.25%
+- Precision : 58.74%
+- Recall    : 42.00%
+- F1-Score  : 48.98%
+- FAR (Tỷ lệ báo động giả): 29.50%
+
+[Chỉ số Hiệu năng Hệ thống]
+- FPS trung bình       : 10.76 frames/sec
+- Latency tổng trung bình: 92.95 ms/frame
+- Detection Delay (Độ trễ phát hiện): 1.76 giây
+
+[Ghi chú Phần Cứng]
+* Giám sát tài nguyên: Đọc trực tiếp dung lượng VRAM/GPU sử dụng qua lệnh `nvidia-smi` hệ thống.
+==================================================
