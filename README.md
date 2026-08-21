@@ -7,6 +7,10 @@
 
 An end-to-end, lightweight multimodal deep learning framework designed for real-time violence detection in school CCTV streams. The system fuses visual spatial-temporal context (**MoViNet-A0 3D-CNN**), sequential skeletal dynamics (**Pose-LSTM**), and geometric interpersonal tracking (**7D Kinematic Interaction**) via an adaptive gated decision mechanism.
 
+
+https://github.com/user-attachments/assets/2dda0440-8f0c-474b-a0d2-76e3bca85405
+
+> ⚠️ **Hardware Note:** The demo was recorded in a CPU-only environment. Real-time performance (25–30+ FPS) requires an NVIDIA GPU or dedicated edge accelerator.
 ---
 
 ## 🏗️ System Architecture & Multimodal Pipeline
