@@ -41,9 +41,9 @@ class MultiDatasetManager(Dataset):
         lbl_clean = str(raw_label).strip().lower()
         
         # Xử lý tập RWF-2000 chuẩn gốc
-        if lbl_clean in ['fight', 'violence', '1']:
+        if lbl_clean in ['fight', 'violence', '1', '1.0']:
             return 1
-        if lbl_clean in ['nonfight', 'normal', '0']:
+        if lbl_clean in ['nonfight', 'normal', '0', '0.0']:
             return 0
             
         # Bộ lọc từ khóa cho UCF-Crime và XD-Violence

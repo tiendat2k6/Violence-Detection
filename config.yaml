@@ -7,6 +7,8 @@ fusion_weights:
 
 thresholds:
   threshold: 0.60
+  alpha: 0.5        # Tốc độ cập nhật EMA (0.5 phản ứng đủ nhanh mà vẫn mượt)
+  K: 3              # Tích lũy 3 cửa sổ liên tiếp để kích hoạt còi
 
 ref_params:
   ref_velocity: 20.0

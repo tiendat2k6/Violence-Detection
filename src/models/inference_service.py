@@ -91,7 +91,10 @@ class InferenceService:
                                     self.id_to_slot[t_id] = self.next_slot
                                     self.next_slot += 1
                                 else:
-                                    continue
+                                    # Xoá ID cũ nhất để nhường chỗ cho người mới
+                                    oldest_id = next(iter(self.id_to_slot))
+                                    reused_slot = self.id_to_slot.pop(oldest_id)
+                                    self.id_to_slot[t_id] = reused_slot
                             
                             slot = self.id_to_slot[t_id]
                             pose_buffer[t_idx, slot] = kpts[idx]

@@ -8,7 +8,7 @@ class CausalConv3d(nn.Module):
     def __init__(self, in_channels, out_channels, kernel_size, stride=1, padding=0):
         super().__init__()
         # Đảm bảo tích chập 3D chỉ nhìn về quá khứ (Causal) để tối ưu cho luồng Live Inference
-        self.padding = (padding, padding, padding, 0, padding, padding) # padding cho [W, H, T]
+        self.padding = (1, 1, 1, 1, 2, 0) # Khớp chính xác 100% với notebook train
         self.conv = nn.Conv3d(in_channels, out_channels, kernel_size, stride=stride, bias=False)
 
     def forward(self, x):

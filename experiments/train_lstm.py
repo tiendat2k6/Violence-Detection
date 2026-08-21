@@ -1,5 +1,6 @@
 # train pose lstm model 
 
+from tqdm import tqdm
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -30,7 +31,7 @@ for epoch in range(EPOCHS):
     model.train()
     total_train_loss = 0.0
     
-    for batch in train_loader:  
+    for batch in tqdm(train_loader, desc=f"Epoch {epoch+1}/{EPOCHS}"):
         poses = batch['pose'].to(DEVICE) # [B, 16, 10, 17, 3]
         labels = batch['label'].to(DEVICE).unsqueeze(1)
         
@@ -47,7 +48,7 @@ for epoch in range(EPOCHS):
     model.eval()
     all_preds, all_labels = [], []
     with torch.no_grad():
-        for batch in val_loader:
+        for batch in tqdm(val_loader, desc=f"Validation"):
             poses = batch['pose'].to(DEVICE)
             labels = batch['label'].to(DEVICE).unsqueeze(1)
             outputs = model(poses)
@@ -61,3 +62,28 @@ for epoch in range(EPOCHS):
     print(f"Epoch [{epoch+1}/{EPOCHS}] - Loss: {total_train_loss/len(train_loader):.4f} | Val Acc: {acc:.4f} | Val F1: {f1:.4f}")
 
 torch.save(model.state_dict(), "outputs/lstm_multi_dataset.pth")
+
+"""
+(.venv) D:\My_Project\Violence-Detection>python -m experiments.train_lstm
+--> [Train LSTM] Starting training on cpu...
+Epoch [1/20] - Loss: 0.6165 | Val Acc: 0.6995 | Val F1: 0.7166
+Epoch [2/20] - Loss: 0.5557 | Val Acc: 0.7522 | Val F1: 0.7517
+Epoch [3/20] - Loss: 0.5215 | Val Acc: 0.7762 | Val F1: 0.7725
+Epoch [4/20] - Loss: 0.4988 | Val Acc: 0.7757 | Val F1: 0.7835
+Epoch [5/20] - Loss: 0.4831 | Val Acc: 0.7957 | Val F1: 0.7972
+Epoch [6/20] - Loss: 0.4688 | Val Acc: 0.7892 | Val F1: 0.7966
+Epoch [7/20] - Loss: 0.4525 | Val Acc: 0.8269 | Val F1: 0.8261
+Epoch [8/20] - Loss: 0.4319 | Val Acc: 0.8271 | Val F1: 0.8187
+Epoch [9/20] - Loss: 0.4191 | Val Acc: 0.8337 | Val F1: 0.8357
+Epoch [10/20] - Loss: 0.4054 | Val Acc: 0.8331 | Val F1: 0.8332
+Epoch [11/20] - Loss: 0.3925 | Val Acc: 0.8438 | Val F1: 0.8392
+Epoch [12/20] - Loss: 0.3810 | Val Acc: 0.8528 | Val F1: 0.8442
+Epoch [13/20] - Loss: 0.3702 | Val Acc: 0.8595 | Val F1: 0.8478
+Epoch [14/20] - Loss: 0.3565 | Val Acc: 0.8619 | Val F1: 0.8545
+Epoch [15/20] - Loss: 0.3506 | Val Acc: 0.8616 | Val F1: 0.8497
+Epoch [16/20] - Loss: 0.3450 | Val Acc: 0.8641 | Val F1: 0.8592
+Epoch [17/20] - Loss: 0.3298 | Val Acc: 0.8746 | Val F1: 0.8737
+Epoch [18/20] - Loss: 0.3223 | Val Acc: 0.8605 | Val F1: 0.8569
+Epoch [19/20] - Loss: 0.3150 | Val Acc: 0.8768 | Val F1: 0.8749
+Epoch [20/20] - Loss: 0.3129 | Val Acc: 0.8839 | Val F1: 0.8780
+"""

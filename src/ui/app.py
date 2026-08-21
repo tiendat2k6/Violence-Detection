@@ -22,21 +22,32 @@ from src.decision_engine import GatedDecisionEngine              # Module Fusion
 from src.models.inference_service import InferenceService         # Service nạp weights của Anh & Đạt
 
 st.set_page_config(page_title="School Violence Detection Dashboard", layout="wide")
-st.title("🎯 Bảng Điều Khiển Giám Sát Bạo Lực Học Đường")
+st.title("Bảng Điều Khiển Giám Sát Bạo Lực Học Đường")
 
-# Sidebar cấu hình tham số
-st.sidebar.header("⚙️ Cấu hình Ngưỡng (Calibration)")
-threshold_alert = st.sidebar.slider("Ngưỡng Báo Động (Threshold Alert)", 0.0, 1.0, 0.60, 0.05)
-K_windows = st.sidebar.slider("Cửa sổ trượt tích lũy (K)", 1, 10, 5, 1)
 
-mode = st.sidebar.selectbox("Chọn Nguồn Dữ Liệu Input:", ["Video File Upload", "Live Webcam"])
-
-# 3. Load cấu hình từ file config.yaml thật
+# 3. Load cấu hình từ file config.yaml thật 
 config = {}
 config_path = ROOT / "config.yaml"
 if config_path.exists():
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f) or {}
+
+# Sidebar cấu hình tham số
+st.sidebar.header("⚙️ Cấu hình Ngưỡng (Calibration)")
+threshold_alert = st.sidebar.slider(
+    "Ngưỡng Báo Động (Threshold Alert)", 
+    0.0, 1.0, 
+    config.get("thresholds", {}).get("threshold", 0.60), 
+    0.05
+)
+K_windows = st.sidebar.slider(
+    "Cửa sổ trượt tích lũy (K)", 
+    1, 10, 
+    config.get("thresholds", {}).get("K", 3), 
+    1
+)
+
+mode = st.sidebar.selectbox("Chọn Nguồn Dữ Liệu Input:", ["Video File Upload", "Live Webcam"])
 
 fusion_config = config.get("fusion_weights", {})
 threshold_config = config.get("thresholds", {})
