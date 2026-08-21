@@ -3,7 +3,7 @@ fusion_weights:
   w_rgb: 1.5          # Giữ nhánh RGB ở mức vừa phải, đóng góp bối cảnh không gian
   w_pose: 3.0         # Nhánh xương (Pose-LSTM) làm trọng tâm nhận diện chuyển động chính
   w_interaction: 2.0  # 7D Cảm biến hỗ trợ bắt khoảng cách và tốc độ tương tác
-  b: -3.0             # Mức bias chuẩn trung dung, không quá khắt khe cũng không dễ dãi
+  b: -1.2             # Mức bias chuẩn trung dung, không quá khắt khe cũng không dễ dãi
 
 thresholds:
   threshold: 0.60

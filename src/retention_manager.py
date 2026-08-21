@@ -1,3 +1,6 @@
+# đóng gói clip bạo lực tự động
+# tự động xoá vĩnh viễn các clip đã quá hạn lưu trữ quy định (7 ngày mặc định)
+
 import os
 import time
 import glob

@@ -1,3 +1,9 @@
+# Nhạc trưởng điều phối của toàn bộ hệ thống.
+# File này không trực tiếp định nghĩa mô hình AI mà chịu trách nhiệm 
+# kết nối 5 module độc lập lại với nhau, quản lý bộ đệm khung hình trượt (Sliding Window), 
+# điều tiết nhịp độ tính toán để tối ưu FPS 
+# và xuất dữ liệu liên tục cho giao diện Streamlit hiển thị.
+
 import collections
 import numpy as np
 import time
@@ -46,8 +52,10 @@ class RealTimeInferenceLoop:
             # 1. Đổi từ >= 15 thành >= 16 frames: Khớp chính xác 100% với input tiêu chuẩn của MoViNet & PoseLSTM.
             # 2. Điều kiện (self.frame_count % self.stride == 0): Chỉ gọi AI tính toán khi chạm mốc Stride.
             if len(self.frame_buffer) >= 16 and (self.frame_count % self.stride == 0):
-                # Cắt chuẩn cửa sổ 16 frames gần nhất từ bộ đệm
-                window = list(self.frame_buffer)[-16:]
+                # Lấy mẫu 16 frames cách đều trong toàn bộ bộ đệm (tối đa 45 frames)
+                buffer_list = list(self.frame_buffer)
+                indices = np.linspace(0, len(buffer_list) - 1, 16, dtype=int)
+                window = [buffer_list[i] for i in indices]
                 
                 # 1. Trích xuất Pose và Confidence (YOLOv8-Pose + ByteTrack gán ID)
                 # Trả về pose_data [16, 10, 17, 3] và độ tin cậy trung bình pose_conf

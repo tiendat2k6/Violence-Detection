@@ -43,6 +43,12 @@ class InferenceService:
             except Exception as e:
                 print(f"[Warning] Pose-LSTM default: {e}")
         self.pose_model.eval()
+        
+        # =========================================================================
+        # 3. KHỞI TẠO BYTE TRACKER (7D Interaction Feature Extractor)
+        # =========================================================================
+        self.id_to_slot = {}
+        self.next_slot = 0
 
     def extract(self, window):
         """Soi khớp chuẩn hóa scale 224x224 khớp với PoseLSTM & InteractionEngine"""
@@ -59,8 +65,6 @@ class InferenceService:
 
         if window is not None and len(window) > 0:
             frames = list(window) if isinstance(window, (list, tuple, np.ndarray)) else []
-            id_to_slot = {}
-            next_slot = 0
 
             for t_idx, frame in enumerate(frames[:T]):
                 if isinstance(frame, np.ndarray) and frame.size > 0:
@@ -82,14 +86,14 @@ class InferenceService:
                         kpts = results.keypoints.data.cpu().numpy() # Tọa độ chuẩn trên khung 224x224
 
                         for idx, t_id in enumerate(track_ids):
-                            if t_id not in id_to_slot:
-                                if next_slot < 10:
-                                    id_to_slot[t_id] = next_slot
-                                    next_slot += 1
+                            if t_id not in self.id_to_slot:
+                                if self.next_slot < 10:
+                                    self.id_to_slot[t_id] = self.next_slot
+                                    self.next_slot += 1
                                 else:
                                     continue
                             
-                            slot = id_to_slot[t_id]
+                            slot = self.id_to_slot[t_id]
                             pose_buffer[t_idx, slot] = kpts[idx]
 
                         valid_confs.append(np.mean(kpts[:, :, 2]))
