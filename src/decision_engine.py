@@ -1,3 +1,6 @@
+# Bộ não ra quyết định cuối cùng (Decision Engine) 
+# gộp 3 luồng dữ liệu RGB, Pose, Interaction thành 1 điểm rủi ro duy nhất
+
 import numpy as np
 
 class GatedDecisionEngine:

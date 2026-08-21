@@ -1,3 +1,7 @@
+# không còn dùng nữa
+# gộp đầu ra từ 3 nhánh độc lập (RGB, Khớp xương, và Hình học 7D) 
+# thành một điểm xác suất bạo lực duy nhất trong khoảng [0, 1]
+
 import torch
 import torch.nn as nn
 

@@ -1,3 +1,5 @@
+# để tìm ra cấu hình tối ưu cho bộ tham số hợp nhất w_rgb, w_pose, w_interaction và b
+
 import torch
 import torch.nn as nn
 import torch.optim as optim

@@ -1,3 +1,6 @@
+# định nghĩa toàn bộ Nhánh RGB (MoViNet Stream) 
+# để nhìn 16 frame video và xuất ra điểm bạo lực s_rgb thuộc [0, 1]
+
 import torch
 import torch.nn as nn
 

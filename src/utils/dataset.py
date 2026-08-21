@@ -1,3 +1,8 @@
+# Bộ nạp và chuẩn hóa dữ liệu đa phương thức
+# File này đọc bảng metadata CSV tổng hợp để gom và xử lý đồng thời 4 dòng dữ liệu độc lập (
+# Nhãn nhị phân, Tensor khung xương, Vector hình học 7D, và Đường dẫn video RGB) 
+# phục vụ cho việc huấn luyện mô hình Pose-LSTM hoặc Fusion Head
+
 import torch
 from torch.utils.data import Dataset
 import pandas as pd

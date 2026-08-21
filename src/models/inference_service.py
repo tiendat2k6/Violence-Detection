@@ -1,3 +1,5 @@
+# tầng điều phối của toàn hệ thống để chạy frontend 
+
 import torch
 import numpy as np
 import cv2

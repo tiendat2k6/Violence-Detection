@@ -1,3 +1,5 @@
+# train pose lstm model 
+
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -58,4 +60,4 @@ for epoch in range(EPOCHS):
     f1 = f1_score(all_labels, all_preds, zero_division=0)
     print(f"Epoch [{epoch+1}/{EPOCHS}] - Loss: {total_train_loss/len(train_loader):.4f} | Val Acc: {acc:.4f} | Val F1: {f1:.4f}")
 
-torch.save(model.state_dict(), "outputs/pose_lstm_best.pth")
+torch.save(model.state_dict(), "outputs/lstm_multi_dataset.pth")

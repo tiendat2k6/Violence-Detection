@@ -1,3 +1,6 @@
+# đo tóc dộ xử lý của pose và trích xuất 7d 
+
+
 import sys
 from pathlib import Path
 

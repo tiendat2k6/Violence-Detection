@@ -1,3 +1,7 @@
+# Bộ trích xuất 7 đặc trưng tương tác giữa các học sinh trong 1 cửa sổ T khung hình
+# Dùng để phân tích mối quan hệ giữa các đối tượng trong video
+
+
 import numpy as np
 import torch
 from ultralytics.trackers.byte_tracker import BYTETracker
@@ -98,25 +102,37 @@ class InteractionFeatureExtractor:
 
     def _match_by_centroid(self, curr_frame_poses, curr_indices, prev_frame_poses, prev_indices):
         """
-        Fallback khi track_id không match được người nào (tracker 'mất dấu').
-        Ghép cặp gần nhau nhất theo khoảng cách trọng tâm (greedy nearest-centroid),
-        chỉ chấp nhận nếu khoảng cách <= self.max_match_distance để tránh ghép nhầm
-        2 người không liên quan.
-        Trả về {i_curr: i_prev}.
+        Fallback ghép cặp theo khoảng cách trọng tâm có thích ứng theo kích thước người (Scale-Adaptive).
         """
         matches = {}
         if not curr_indices or not prev_indices:
             return matches
+
         curr_centers = {i: np.mean(curr_frame_poses[i, :, :2], axis=0) for i in curr_indices}
         prev_centers = {i: np.mean(prev_frame_poses[i, :, :2], axis=0) for i in prev_indices}
+
         remaining_prev = set(prev_indices)
         for ci in curr_indices:
             if not remaining_prev:
                 break
+
+            # 1. Tính kích thước người hiện tại (max giữa chiều cao và chiều rộng)
+            box_c = self.get_bounding_box_from_pose(curr_frame_poses[ci])
+            person_scale = max(box_c[2] - box_c[0], box_c[3] - box_c[1])  # max(W, H)
+            
+            # Ngưỡng động: Cho phép dịch chuyển tối đa 80% kích thước cơ thể giữa 2 frame liên tiếp
+            # (Fallback tối thiểu 20px nếu bbox quá nhỏ)
+            adaptive_threshold = max(20.0, 0.8 * person_scale)
+
+            # 2. Tìm người ở frame trước có khoảng cách trọng tâm gần nhất
             best_pi = min(remaining_prev, key=lambda pi: np.linalg.norm(curr_centers[ci] - prev_centers[pi]))
-            if np.linalg.norm(curr_centers[ci] - prev_centers[best_pi]) <= self.max_match_distance:
+            dist = np.linalg.norm(curr_centers[ci] - prev_centers[best_pi])
+
+            # 3. So khớp với ngưỡng động thay vì fix cứng 150px
+            if dist <= adaptive_threshold:
                 matches[ci] = best_pi
                 remaining_prev.discard(best_pi)
+
         return matches
 
     def extract_features(self, pose_window):

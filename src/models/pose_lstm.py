@@ -1,3 +1,5 @@
+# Thiết kế kiến trúc ( khung rỗng ) để pytorch có thể nạp file .pth 
+
 import torch
 import torch.nn as nn
 

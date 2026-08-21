@@ -1,3 +1,5 @@
+# Trung tâm điều phối kiêm giao diện người dùng
+
 import sys
 from pathlib import Path
 import time
