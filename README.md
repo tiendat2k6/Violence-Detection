@@ -183,20 +183,45 @@ To launch the real-time Streamlit surveillance dashboard:
 streamlit run src/ui/app.py
 ```
 
-### 3. Configuration (`config.yaml`)
-System behaviors can be hot-swapped without recompiling:
+### 3. Experiments & Benchmark Reproduction (Optional)
+To verify benchmark metrics or retrain system weights locally:
+
+```bash
+# 1. Train 7D Kinematic Feature Classifier across 18k skeleton samples
+python -m experiments.train_7d_classifier
+
+# 2. Optimize Multimodal Late Fusion weights & auto-update config.yaml
+python -m experiments.train_fusion
+
+# 3. Train Robust Pose-LSTM motion sequence stream
+python -m experiments.train_lstm
+
+# 4. Run automated 400-clip end-to-end evaluation pipeline on GPU
+jupyter notebook notebooks/end_to_end_evaluation.ipynb
+```
+
+---
+
+### 4. Configuration (`config.yaml`)
+System behaviors, fusion weights, and decision thresholds can be configured directly in `config.yaml`:
+
 ```yaml
+# Learned Multimodal Fusion Parameters (Optimized via train_fusion.py)
 fusion_weights:
-  w_rgb: 1.0          # Normalized RGB weight
-  w_pose: 1.0         # Normalized Pose weight
-  w_interaction: 1.0  # Normalized Interaction weight
-  b: -1.5             # Calibrated Sigmoid Bias for balanced risk scoring
+  w_rgb: 0.0115          # Weight for Causal MoViNet-A0 3D-CNN
+  w_pose: 6.1059         # Weight for Robust Pose-LSTM motion sequence
+  w_interaction: 1.0692  # Weight for 7D Pairwise Kinematic Classifier
+  b: -3.2793             # Calibrated Sigmoid intercept
 
+# Real-Time Gating & Trigger Filters
 thresholds:
-  threshold: 0.50     # Standard binary decision threshold
+  threshold: 0.6         # Binary violence alert threshold
+  K: 3                   # Consecutive positive window trigger count
+  alpha: 0.5             # Exponential Moving Average (EMA) smoothing factor
 
+# Spatial-Temporal Normalization Baselines
 ref_params:
-  ref_velocity: 20.0  
-  ref_distance: 100.0 
-  ref_density: 5.0    
+  ref_velocity: 20.0     # Reference pixel velocity
+  ref_distance: 100.0    # Reference inter-person distance
+  ref_density: 5.0       # Maximum crowd density radius
 ```
