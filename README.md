@@ -10,7 +10,7 @@ An end-to-end, lightweight multimodal deep learning framework designed for real-
 
 https://github.com/user-attachments/assets/2dda0440-8f0c-474b-a0d2-76e3bca85405
 
-> ⚠️ **Hardware Note:** The demo was recorded in a CPU-only environment. Real-time performance (25–30+ FPS) requires an NVIDIA GPU or dedicated edge accelerator.
+> ⚠️ **Hardware Note:** The demo was recorded in a CPU-only environment. Real-time multi-stream inference achieves ~11.55 FPS on NVIDIA T4 GPU environments.
 ---
 
 ## 🏗️ System Architecture & Multimodal Pipeline
@@ -19,29 +19,30 @@ https://github.com/user-attachments/assets/2dda0440-8f0c-474b-a0d2-76e3bca85405
                           ┌───────────────────────────────┐
                           │    Input Frame Buffer (W_t)   │
                           └───────────────┬───────────────┘
-                                          │
+                                          │ (Sliding Window: 16 frames, Stride = 3)
           ┌───────────────────────────────┼───────────────────────────────┐
           ▼                               ▼                               ▼
 ┌───────────────────┐           ┌───────────────────┐           ┌───────────────────┐
 │    RGB Stream     │           │    Pose Stream    │           │ Interaction Stream│
-│ (MoViNet-A0 3DCNN)│           │  (YOLOv8 + LSTM)  │           │ (ByteTrack + 7D)  │
+│ (Causal 3D-CNN)   │           │ (YOLOv8 + LSTM)   │           │ (ByteTrack + 7D)  │
 └─────────┬─────────┘           └─────────┬─────────┘           └─────────┬─────────┘
-          │ score_rgb                     │ score_pose, pose_conf         │ score_inter
+          │ s_rgb                         │ s_pose, pose_conf             │ s_inter
           └───────────────────────┬───────┴───────────────────────────────┘
                                   ▼
                     ┌───────────────────────────┐
-                    │   Adaptive Gated Fusion   │ Dynamic Weight Allocation
+                    │   Adaptive Gated Fusion   │ Logistic Regression Weights
                     └─────────────┬─────────────┘
-                                  │ risk_t
+                                  │ raw_risk
                                   ▼
                     ┌───────────────────────────┐
-                    │  Temporal EMA & Counter K │ False Positive Suppression
+                    │  Temporal EMA (α=0.5)     │ Smoothing & Consecutive
+                    │  & Counter Window (K=3)   │ Alert Accumulation
                     └─────────────┬─────────────┘
-                                  │ alert_t
+                                  │ is_alerting
                                   ▼
                     ┌───────────────────────────┐
-                    │   Streamlit Dashboard &   │ Real-time Rendering
-                    │   Clip Retention Manager  │ & Auto-Saving
+                    │   Streamlit Dashboard &   │ Real-Time Rendering &
+                    │   Clip Retention Manager  │ 7-Day Storage Policy
                     └───────────────────────────┘
 ```
 
@@ -52,66 +53,114 @@ https://github.com/user-attachments/assets/2dda0440-8f0c-474b-a0d2-76e3bca85405
 This project was developed as a team effort under a centralized technical architecture:
 
 ### 1. Phan Tiến Đạt (Team Lead & Core System Architect)
-*Responsible for end-to-end system architecture, model training, core decision algorithms, mathematical modeling, and pipeline integration.*
+*Responsible for end-to-end system architecture, neural network engineering, core decision algorithms, mathematical modeling, multimodal optimization, and pipeline integration.*
 
-- **System Architecture & Core Pipeline**: Designed and engineered the end-to-end multi-modal streaming pipeline (`main_loop.py`), unifying independent model streams into a cohesive real-time execution loop.
-- **RGB Model Training (MoViNet-A0)**: Configured, trained, and evaluated the MoViNet-A0 3D-CNN backbone on Google Colab GPU environments using PyTorch (`train_movinet_a0_rwf2000.ipynb`).
-- **7D Kinematic Feature Engineering**: Formulated algorithms to extract spatial interaction metrics from skeletal keypoints (Joint Velocities, Center Translation, Proximity, Relative Approach Speeds, Bounding-Box IoU, Group Density).
-- **Tracking Optimization & Centroid Fallback**: Enhanced ByteTrack trajectory linking in `interaction_engine.py` by engineering a Greedy Nearest-Centroid Fallback mechanism with distance constraints (`max_match_distance`) to prevent ID switching during high-speed collisions.
-- **Mathematical Modeling & Normalization**: Formulated non-linear saturation functions $\phi(x, \text{ref}) = \frac{x}{x + \text{ref}}$ to map raw physical units (pixels, speeds) into bounded $[0, 1]$ risk probabilities.
-- **Adaptive Gated Fusion & Decision Engine**: Built the dynamic fusion engine (`decision_engine.py`) that reallocates $90\%$ of Pose stream weights to RGB during tracking occlusions (`pose_conf < 0.4`).
-- **Signal Processing & False Alarm Filter**: Developed the two-stage temporal filter (EMA + $K$-window state accumulator) to suppress transient false alarms on continuous CCTV streams.
-- **Automated Evaluation & Defensive Patching**: Developed the automated evaluation suite for 400 validation clips (`end_to_end_evaluation.ipynb`) and implemented defensive `safe_predict` patches to handle dynamic input Tensor shapes seamlessly.
+- **System Architecture & Real-Time Pipeline**: Designed and engineered the end-to-end multi-modal streaming loop (`src/main_loop.py`), implementing dynamic frame buffering (max 45 frames, stride = 3, linspace 16-frame sampling) to synchronize 3 parallel streams.
+- **Causal 3D-CNN & RGB Model Engineering**: Formulated and implemented the custom past-only padding mechanism (`CausalConv3d`) and `MoViNetA0Backbone` architecture; configured, trained, and validated the model on the RWF-2000 benchmark (`train_movinet_a0_rwf2000.ipynb`, `src/models/movinet_backbone.py`).
+- **7D Kinematic Feature Engineering**: Formulated algorithms extracting 7 interpersonal dynamics metrics from skeletal keypoints: `[joint_vel, center_vel, min_dist, max_rel_vel, max_overlap, sudden_approach, group_density]` (`src/interaction_engine.py`).
+- **Tracking Optimization & Scale-Adaptive Fallback**: Enhanced ByteTrack trajectory linking by developing a scale-adaptive nearest-centroid fallback mechanism (`adaptive_threshold = max(20.0, 0.8 * person_scale)`) to maintain identity consistency during close-contact collisions (`src/interaction_engine.py`).
+- **Adaptive Gated Decision Engine**: Built the dynamic decision engine (`src/decision_engine.py`) with occlusion handling (reallocates 90% of Pose weight to RGB when `pose_conf < 0.4`), Exponential Moving Average (EMA, $\alpha=0.5$), and consecutive trigger accumulation ($K=3$, $\text{Threshold}=0.60$).
+- **7D Kinematic Machine Learning Optimization**: Formulated feature extraction pipelines across 18,237 skeleton samples (`experiments/train_7d_classifier.py`), training a balanced Logistic Regression classifier that elevated standalone kinematic detection from 0.00% recall (heuristic baseline) to 70.45% Accuracy, 0.6703 F1-Score, and 0.7663 ROC-AUC with learned weights.
+- **Multimodal Fusion Optimization**: Implemented convex optimization via Logistic Regression (`experiments/train_fusion.py`) to determine optimal global fusion coefficients ($w_{rgb}=0.0115, w_{pose}=6.1059, w_{inter}=1.0692, b=-3.2793$).
+- **Automated Evaluation Suite**: Built the automated benchmark pipeline (`notebooks/end_to_end_evaluation.ipynb`) evaluating all 400 validation videos from RWF-2000 on NVIDIA T4 GPU and implemented defensive shape patches (`safe_predict`).
 
 ### 2. Nguyễn Trí Anh (Experimental Support)
-- Configured experimental training metrics logging on Weights & Biases for offline fusion head testing.
+- Configured experimental training metrics logging on Weights & Biases for offline fusion testing.
 
-### 3. Lê Thiên Khang (UI & Documentation Specialist)
-- Assisted in building the initial Streamlit dashboard layout for video rendering.
-- Contributed to drafting literature reviews and project documentation.
+### 3. Lê Thiên Khang (UI & System Utilities)
+- Implemented the Streamlit surveillance dashboard (`src/ui/app.py`).
+- Built the quantitative metrics calculation and export reporter (`src/metrics_reporter.py`).
+- Configured the automated suspicious video retention and 7-day deletion policy (`src/retention_manager.py`).
 
-### 4. Vũ Đức (Data Preprocessing Assistant)
-- Assisted in raw dataset gathering (RWF-2000) and frame extraction scripts.
-- Implemented basic Gaussian face blurring utilities for privacy protection.
+### 4. Vũ Đức (Data Infrastructure & Preprocessing Specialist)
+- **Dataset Structuring**: Handled raw video collection (RWF-2000, XD-Violence, UCF-Crime) and metadata indexing (`data/metadata/metadata.csv`).
+- **Data Preprocessing**: Implemented frame extraction, Gaussian face-blurring privacy filters, and pose caching utilities (`src/preprocess/`).
 
 ---
 
 ## 🔄 Module Data Interface Contracts
 
-To enforce consistency across sub-modules, the system strictly operates under the following data interface specifications:
+To enforce consistency, modular testing, and deterministic streaming across sub-modules, the system operates under the following data interface contracts:
 
-| Module Boundary | Output Data Object | Format / Tensor Shape | Description |
-| :--- | :--- | :--- | :--- |
-| **Pose Pipeline** | Skeleton Coordinates | NumPy `[T, M, 17, 3]` | `T`: Frames, `M`: Max persons, `17`: COCO joints, `3`: $[x, y, conf]$ |
-| **Interaction Engine** | Kinematic Features | NumPy Array `[7]` | Normalized 7D geometric interaction features |
-| **Deep Neural Streams** | Risk Probabilities | Float `[0.0, 1.0]` | Independent violence risk scores for RGB and Pose streams |
-| **Decision Engine** | Fusion Score & Alert | Float `risk_t`, Bool `alert_t` | Fused score after EMA smoothing and `K`-window thresholding |
+| Module Boundary | Source File / Component | Input Data Format | Output Object & Tensor Shape | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| **Data Preprocessing** | `src/preprocess/` | Raw Video Stream | `metadata.csv` + NumPy `[T, M, 17, 3]` | Extracts tracking keypoints for up to $M=10$ persons across $T$ frames ($[x, y, conf]$). |
+| **RGB Spatial-Temporal**| `src/models/movinet_backbone.py` | Video Window `[16, 224, 224, 3]` | Float $s_{rgb} \in [0.0, 1.0]$ | Violence probability extracted via Causal MoViNet-A0 3D-CNN. |
+| **Pose Motion Sequence**| `src/models/` (Pose-LSTM) | Keypoints `[1, 16, 10, 17, 3]` | Float $s_{pose} \in [0.0, 1.0]$ | Temporal action dynamics score calculated from skeletal sequences. |
+| **Kinematic Extractor** | `src/interaction_engine.py` | Keypoints `[16, 10, 17, 3]` | NumPy Vector `[7]` | Extracts 7D spatial metrics: joint vel, center vel, dist, rel vel, IoU, approach, density. |
+| **7D Classifier** | `experiments/train_7d_classifier.py`| Vector `[7]` | Float $s_{inter} \in [0.0, 1.0]$ | Interaction risk probability computed via learned Logistic Regression weights. |
+| **Gated Decision Engine**| `src/decision_engine.py` | $s_{rgb}, s_{pose}, s_{inter}, pose\_conf$ | Tuple `(ema_risk, is_alerting)` | Fused risk via EMA ($\alpha=0.5$) and consecutive trigger threshold ($K=3$, $\text{Thresh}=0.60$). |
+| **UI & Retention Engine**| `src/ui/app.py` | Video Stream + Alert Tuple | Rendered Frame + Saved MP4 | Displays real-time risk UI and triggers automated recording with 7-day retention policy. |
 
 ---
 
 ## 📊 Benchmarks & System Performance Analysis
 
-The framework is evaluated across two distinct criteria: **Model Backbone Capability** (Offline Benchmark) and **Real-Time Streaming Pipeline Behavior** (Continuous CCTV Simulation).
+The system is comprehensively evaluated across three levels: **Individual Modality Backbones**, **Multimodal Decision Optimization**, and **Continuous CCTV Real-Time Simulation**.
 
-### 1. Offline RGB Backbone Benchmark (RWF-2000 Validation Set - 400 Clips)
-Evaluating standalone MoViNet-A0 spatial-temporal visual backbone via `notebooks/train_movinet_a0_rwf2000.ipynb` on NVIDIA T4 GPU:
+---
 
-| Model / Stream Configuration | Best Val Accuracy | Best Val Loss |
-| :--- | :--- | :--- |
-| **MoViNet-A0 (RGB Spatial-Temporal)** | **74.75%** | **0.4933** |
+### 1. Isolated Neural Stream Benchmarks
 
-### 2. End-to-End Real-Time Deployment Statistics (NVIDIA T4 GPU)
-Operational statistics under continuous video stream ingestion (`main_loop.py`), exported via `notebooks/evaluation_rwf-2000-val.txt`:
+#### A. RGB Visual Stream — Causal MoViNet-A0 (RWF-2000 Benchmark)
+Evaluated via `notebooks/train_movinet_a0_rwf2000.ipynb` on NVIDIA Tesla T4 GPU across 400 native validation videos:
 
-| System Metric | Measured Value | Operational Note |
-| :--- | :--- | :--- |
-| **Pipeline Accuracy** | **56.25%** | End-to-end full system score (Precision: 58.74%, Recall: 42.00%) |
-| **System Throughput** | **10.76 FPS** | Real-time multi-modal stream processing speed |
-| **End-to-End Latency** | **92.95 ms / frame** | Frame ingestion to decision rendering delay |
-| **Detection Delay** | **1.76 sec** | Cold-start accumulation window ($K=5$ consecutive filter) |
+| Architecture | Input Tensor Shape | Temporal Convolution | Best Val Accuracy | Best Val Loss |
+| :--- | :--- | :--- | :--- | :--- |
+| **MoViNet-A0 Backbone** | $[16, 224, 224, 3]$ | Custom Causal (Past-Only) | **74.75%** | **0.4933** |
 
-> **Architectural Trade-off Analysis (Cold-Start vs. False Alarm Suppression):** 
-> On short, independent 5-second evaluation clips, the $K$-consecutive window accumulator ($K=5$) and EMA temporal smoothing introduce a ~1.76s Cold-Start delay before firing an alert. This is an intentional engineering trade-off: accepting minor activation latency on short trimmed clips in exchange for drastically suppressing False Positive alarms on continuous 24/7 surveillance feeds.
+#### B. Skeletal Motion Stream — Robust Pose-LSTM
+Trained across multi-dataset skeleton sequences via `experiments/train_lstm.py` (20 Epochs, Batch Size = 64):
+
+| Architecture | Input Vector Dimension | Loss Criterion | Best Val Accuracy | Best Val F1-Score |
+| :--- | :--- | :--- | :--- | :--- |
+| **Robust Pose-LSTM** | $[1, 16, 10, 51]$ (Flat: 510) | Binary Cross-Entropy | **88.39%** | **0.8780** |
+
+#### C. Standalone 7D Kinematic Optimization (18,237 Samples)
+Evaluated across 18,237 skeleton sequences (`data/metadata/metadata.csv`), comparing uncalibrated heuristics against the trained Logistic Regression classifier (`experiments/train_7d_classifier.py`):
+
+| Evaluation Metric | Heuristic Baseline (`eval_7d_standalone.py`) | Learned 7D Classifier (`train_7d_classifier.py`) | Absolute Gain |
+| :--- | :--- | :--- | :--- |
+| **Accuracy** | 51.22% | **70.45%** | +19.23% |
+| **Fight Precision** | 0.00% | **74.00%** | +74.00% |
+| **Fight Recall** | 0.00% (Complete Miss) | **62.00%** | +62.00% |
+| **F1-Score** | 0.0000 | **0.6703** | +0.6703 |
+| **ROC-AUC** | 0.6372 | **0.7663** | +0.1291 |
+
+*Learned Kinematic Parameters:*
+$$\mathbf{w}_{7D} = [1.4821, -0.9941, 0.0002, 0.0845, 1.9650, -2.0497, -0.0050], \quad b = -1.2566$$
+
+---
+
+### 2. Offline Multimodal Late Fusion Optimization
+
+Convex optimization via Logistic Regression (`experiments/train_fusion.py`) to derive globally optimal fusion weights across 1,000 multimodal validation samples:
+
+| Fusion Strategy | Validation Accuracy | F1-Score | ROC-AUC | Optimal Coefficients Learned |
+| :--- | :--- | :--- | :--- | :--- |
+| **Adaptive Logistic Fusion** | **89.00%** | **0.8825** | **0.9572** | $w_{rgb}=0.0115, w_{pose}=6.1059, w_{inter}=1.0692, b=-3.2793$ |
+
+---
+
+### 3. End-to-End Real-Time CCTV Streaming Benchmark
+
+Operational metrics evaluated on continuous streaming ingestion (`notebooks/end_to_end_evaluation.ipynb`) across all **400 RWF-2000 Validation Videos** on an **NVIDIA Tesla T4 GPU** ($K=3, \text{Threshold}=0.60, \text{Stride}=3, \alpha=0.5$):
+
+| Metric Category | Evaluation Metric | Measured Value | Operational Role / Context |
+| :--- | :--- | :--- | :--- |
+| **Detection Quality** | **Pipeline Accuracy** | **68.50%** | Holistic multi-modal classification score |
+| | **Precision** | **65.55%** | Confidence in triggered violence alerts |
+| | **Recall (Sensitivity)** | **78.00%** | Detection coverage on actual violent incidents |
+| | **F1-Score** | **71.23%** | Harmonic balance between Precision and Recall |
+| | **False Alarm Rate (FAR)** | **41.00%** | Ratio of false alarms on continuous non-violent streams |
+| **System Performance**| **System Throughput** | **11.55 FPS** | Real-time continuous multi-stream frame rate |
+| | **End-to-End Latency** | **86.60 ms / frame**| Total ingestion-to-rendering execution time |
+| | **Detection Delay** | **1.72 sec** | State accumulation window before alert activation |
+
+---
+
+> **Operational Insight on Detection Delay (1.72s):**  
+> The 1.72-second delay represents the cold-start accumulation phase ($K=3$ consecutive positive windows with EMA smoothing). This temporal accumulation mechanism deliberately filters out transient physical spikes (such as abrupt hand waves or camera shaking) to prevent false alerts on 24/7 continuous surveillance streams.
 
 ---
 
