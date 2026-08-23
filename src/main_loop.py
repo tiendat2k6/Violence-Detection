@@ -18,15 +18,14 @@ class RealTimeInferenceLoop:
         self.threshold_alert = config.get('threshold_alert', 0.6)
         self.K = config.get('K', 5) # Số cửa sổ liên tiếp vượt ngưỡng để báo động
         
-        # 🟢 [BỔ SUNG STRIDE ĐỂ GIẢI PHÓNG CPU/GPU]:
+        # [BỔ SUNG STRIDE ĐỂ GIẢI PHÓNG CPU/GPU]:
         # Cứ mỗi 3 frames mới thì tiến hành Inference 1 lần (Stride = 3).
-        # Giúp giảm 66% tải tính toán, tăng FPS từ 3-4 FPS lên 15+ FPS mượt mà.
         self.stride = config.get('stride', 3)
         self.frame_count = 0
         
         # Kết nối các module của đồng đội
         self.pose_module = pose_module        # Module của ĐỨC (InferenceService - YOLOv8-Pose)
-        self.rgb_model = rgb_model            # Module của ANH (MoViNet-A0 Backbone)
+        self.rgb_model = rgb_model            # Module của ĐẠT (MoViNet-A0 Backbone)
         self.tracking_module = tracking_module# Module 7D của ĐẠT (Interaction Feature Extractor)
         self.decision_engine = decision_engine# Module Fusion của ĐẠT (Gated Decision Engine)
         self.retention_mgr = retention_mgr    # Module Lưu trữ của KHANG (Retention Manager)
@@ -48,7 +47,7 @@ class RealTimeInferenceLoop:
             self.frame_buffer.append(frame)
             self.frame_count += 1
             
-            # 🟢 [SỬA LỖI DỮ LIỆU & BƯỚC NHẢY STRIDE]:
+            # [SỬA LỖI DỮ LIỆU & BƯỚC NHẢY STRIDE]:
             # 1. Đổi từ >= 15 thành >= 16 frames: Khớp chính xác 100% với input tiêu chuẩn của MoViNet & PoseLSTM.
             # 2. Điều kiện (self.frame_count % self.stride == 0): Chỉ gọi AI tính toán khi chạm mốc Stride.
             if len(self.frame_buffer) >= 16 and (self.frame_count % self.stride == 0):
@@ -95,7 +94,7 @@ class RealTimeInferenceLoop:
                 # Trao trả kết quả tính toán tức thì cho giao diện UI hiển thị
                 yield frame, risk, self.is_alerting, pose_data
             else:
-                # 🟢 KHI CHƯA CHẠM MỐC STRIDE HOẶC CHƯA ĐỦ 16 FRAMES:
+                # [KHI CHƯA CHẠM MỐC STRIDE HOẶC CHƯA ĐỦ 16 FRAMES]:
                 # Giữ nguyên chỉ số rủi ro EMA gần nhất để thanh Meter trên UI Streamlit không bị giật về 0.0
                 current_risk = getattr(self.decision_engine, 'ema_risk', 0.0)
                 yield frame, current_risk, self.is_alerting, None
