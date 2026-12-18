@@ -1,13 +1,27 @@
 fusion_weights:
-  b: -3.2793
-  w_interaction: 1.0692
-  w_pose: 6.1059
-  w_rgb: 0.0115
-ref_params:
-  ref_density: 5.0
-  ref_distance: 100.0
-  ref_velocity: 20.0
+  b: -1.25
+  w_interaction: 0.5
+  w_pose: 1.0
+  w_rgb: 1.0
+interaction_model:
+  inter_bias: -0.5
+  inter_weights:
+  - 0.6
+  - -0.3
+  - -0.4
+  - 0.5
+  - 1.2
+  - 0.5
+  - 0.1
+model:
+  pose_weights: outputs/lstm_multi_dataset.pth
+  rgb_arch: x3d_s
+  rgb_weights: outputs/x3d_s_best.pth
 thresholds:
   K: 3
   alpha: 0.5
   threshold: 0.6
+window:
+  num_frames: 16
+  stride: 4
+  window_seconds: 2.0

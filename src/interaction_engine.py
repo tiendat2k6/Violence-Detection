@@ -135,28 +135,35 @@ class InteractionFeatureExtractor:
 
         return matches
 
-    def extract_features(self, pose_window):
+    def _person_scale(self, box):
+        w = max(0.0, float(box[2] - box[0]))
+        h = max(0.0, float(box[3] - box[1]))
+        return max(20.0, w, h)
+
+    def extract_features(self, pose_window, dt=2.0 / 15.0):
+        """
+        Trích xuất 7 đặc trưng động học bất biến theo kích thước người và tốc độ FPS:
+          [0] joint_vel       (body_heights / s)
+          [1] center_vel      (body_heights / s)
+          [2] min_dist        (tỷ lệ khoảng cách / chiều cao người trung bình)
+          [3] max_rel_vel     (tốc độ áp sát tương đối: body_heights / s)
+          [4] max_overlap     (IoU 0..1)
+          [5] sudden_approach (0.0 hoặc 1.0)
+          [6] group_density   (số cặp người đứng gần < 1.5 * body_height)
+        """
         T, M, _, _ = pose_window.shape
+        dt = max(1e-3, float(dt))
         window_features = []
 
         prev_frame_poses = None
-        prev_id_map = {}  # {orig_i: track_id} của frame trước đó
+        prev_id_map = {}
 
         for t in range(T):
             frame_poses = pose_window[t]
-
-            # Chạy tracker cho frame này -> {orig_i: track_id}. KẾT QUẢ NÀY ĐƯỢC DÙNG
-            # thật sự bên dưới, khác với bản cũ (gọi xong bỏ luôn kết quả).
             curr_id_map = self._track_ids_for_frame(frame_poses, M)
             curr_track_to_i = {tid: i for i, tid in curr_id_map.items()}
             prev_track_to_i = {tid: i for i, tid in prev_id_map.items()}
 
-            # effective_match: {i_curr: i_prev}, hợp nhất từ 2 nguồn:
-            #  1) track_id (đáng tin nhất, ưu tiên trước)
-            #  2) centroid gần nhất, CHỈ cho người track_id không match được (thường do
-            #     di chuyển nhanh làm IoU giữa 2 frame ~ 0 -> ByteTrack báo mất track,
-            #     xem test_multiwindow/test đã chạy: trường hợp 2 người lao vào nhau
-            #     tốc độ cao khiến id_map rỗng hoàn toàn nếu chỉ dùng track_id thuần)
             effective_match = {}
             if t > 0 and prev_frame_poses is not None:
                 for track_id, i_curr in curr_track_to_i.items():
@@ -174,59 +181,60 @@ class InteractionFeatureExtractor:
                                                     prev_frame_poses, unmatched_prev)
                 effective_match.update(fallback)
 
-            # --- joint_vel / center_vel: so khớp theo effective_match (đúng người),
-            #     không so theo index thô như bản cũ ---
+            box_list = [self.get_bounding_box_from_pose(frame_poses[i]) for i in range(M)]
+            scales = [self._person_scale(box_list[i]) for i in range(M)]
+
             joint_vel = 0.0
             center_vel = 0.0
             if effective_match:
                 jv_list, cv_list = [], []
                 for i_curr, i_prev in effective_match.items():
-                    jv_list.append(np.mean(np.abs(
+                    s_curr = scales[i_curr]
+                    raw_jv = float(np.mean(np.abs(
                         frame_poses[i_curr, :, :2] - prev_frame_poses[i_prev, :, :2]
                     )))
                     c_curr = np.mean(frame_poses[i_curr, :, :2], axis=0)
                     c_prev = np.mean(prev_frame_poses[i_prev, :, :2], axis=0)
-                    cv_list.append(np.mean(np.abs(c_curr - c_prev)))
+                    raw_cv = float(np.linalg.norm(c_curr - c_prev))
+
+                    jv_list.append((raw_jv / s_curr) / dt)
+                    cv_list.append((raw_cv / s_curr) / dt)
                 joint_vel = float(np.mean(jv_list))
                 center_vel = float(np.mean(cv_list))
 
-            # --- Đặc trưng theo CẶP trong CÙNG 1 frame: không cần track_id vì không
-            #     so sánh xuyên thời gian ở bước này (giữ nguyên logic cũ, đúng) ---
-            distances, overlaps, rel_velocities = [], [], []
+            norm_distances, overlaps, norm_rel_velocities = [], [], []
             centers = np.mean(frame_poses[:, :, :2], axis=1)
-            box_list = [self.get_bounding_box_from_pose(frame_poses[i]) for i in range(M)]
 
             for i in range(M):
                 for j in range(i + 1, M):
                     if np.sum(frame_poses[i, :, 2]) == 0 or np.sum(frame_poses[j, :, 2]) == 0:
                         continue
-                    dist = np.linalg.norm(centers[i] - centers[j])
-                    distances.append(dist)
+                    pair_scale = 0.5 * (scales[i] + scales[j])
+                    dist = float(np.linalg.norm(centers[i] - centers[j]))
+                    norm_distances.append(dist / pair_scale)
                     overlaps.append(self.compute_iou(box_list[i], box_list[j]))
 
-                    # relative_velocity: đối chiếu ĐÚNG cặp người này ở frame trước
-                    # qua effective_match, không dùng lại i, j thô của frame trước như bản cũ.
                     if t > 0 and i in effective_match and j in effective_match:
                         i_prev = effective_match[i]
                         j_prev = effective_match[j]
-                        prev_dist = np.linalg.norm(
+                        prev_dist = float(np.linalg.norm(
                             np.mean(prev_frame_poses[i_prev, :, :2], axis=0) -
                             np.mean(prev_frame_poses[j_prev, :, :2], axis=0)
-                        )
-                        rel_velocities.append(abs(dist - prev_dist))
+                        ))
+                        norm_rel_velocities.append((abs(dist - prev_dist) / pair_scale) / dt)
 
-            min_dist = np.min(distances) if distances else 999.0
-            max_overlap = np.max(overlaps) if overlaps else 0.0
-            max_rel_vel = np.max(rel_velocities) if rel_velocities else 0.0
-            sudden_approach = 1.0 if (min_dist < 50.0 and max_rel_vel > 15.0) else 0.0
-            group_density = float(np.sum(np.array(distances) < 100.0)) if distances else 0.0
+            min_dist = float(np.min(norm_distances)) if norm_distances else 10.0
+            max_overlap = float(np.max(overlaps)) if overlaps else 0.0
+            max_rel_vel = float(np.max(norm_rel_velocities)) if norm_rel_velocities else 0.0
+            sudden_approach = 1.0 if (min_dist < 0.8 and max_rel_vel > 1.2) else 0.0
+            group_density = float(np.sum(np.array(norm_distances) < 1.5)) if norm_distances else 0.0
 
             window_features.append([joint_vel, center_vel, min_dist, max_rel_vel,
-                                     max_overlap, sudden_approach, group_density])
+                                    max_overlap, sudden_approach, group_density])
 
             prev_frame_poses = frame_poses
             prev_id_map = curr_id_map
 
         if len(window_features) == 0:
-            return np.zeros(7)
-        return np.mean(window_features, axis=0)
+            return np.zeros(7, dtype=np.float32)
+        return np.mean(window_features, axis=0).astype(np.float32)

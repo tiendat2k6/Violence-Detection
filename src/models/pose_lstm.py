@@ -1,97 +1,108 @@
-# Thiết kế kiến trúc ( khung rỗng ) để pytorch có thể nạp file .pth 
-
 import torch
 import torch.nn as nn
 
+
+def normalize_pose_tensor(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Normalize raw pose coordinates [B, T, M, 17, 3] into translation-, scale-,
+    and slot-invariant per-person features [B, T, M, 85] plus a valid-person mask [B, M].
+
+    Channels per joint (5): [nx, ny, conf, vx, vy]
+    - Coordinates are centered at each person's valid-joint mean and divided by
+      person bbox scale (clamped >= 20.0 px on 224x224).
+    - Velocities (vx, vy) are frame-to-frame differences in normalized coordinates.
+    """
+    if x.dim() == 4:
+        x = x.unsqueeze(0)
+
+    B, T, M, J, C = x.shape
+    coords = x[..., :2]
+    conf = x[..., 2:3] if C >= 3 else torch.ones_like(coords[..., :1])
+    valid_j = (conf > 0.1).float()  # [B, T, M, 17, 1]
+
+    joint_count = valid_j.sum(dim=3, keepdim=True)  # [B, T, M, 1, 1]
+    has_person_frame = (joint_count > 0).float()
+
+    # Center per (b, t, m)
+    denom = joint_count.clamp(min=1.0)
+    center = (coords * valid_j).sum(dim=3, keepdim=True) / denom  # [B, T, M, 1, 2]
+
+    # Bounding-box scale per (b, t, m) using valid joints only
+    large = torch.full_like(coords, 1e6)
+    small = torch.full_like(coords, -1e6)
+    min_xy = torch.where(valid_j > 0, coords, large).amin(dim=3, keepdim=True)
+    max_xy = torch.where(valid_j > 0, coords, small).amax(dim=3, keepdim=True)
+    span = (max_xy - min_xy).amax(dim=-1, keepdim=True)  # [B, T, M, 1, 1]
+    scale = torch.where(has_person_frame > 0, span.clamp(min=20.0), torch.ones_like(span))
+
+    norm_xy = ((coords - center) / scale) * valid_j
+    norm_xy = norm_xy.clamp(-3.0, 3.0)
+
+    # Frame-to-frame normalized velocity
+    vel = torch.zeros_like(norm_xy)
+    if T > 1:
+        # Only compute velocity where person is present in consecutive frames
+        both_valid = has_person_frame[:, 1:] * has_person_frame[:, :-1]
+        vel[:, 1:] = (norm_xy[:, 1:] - norm_xy[:, :-1]) * both_valid
+
+    feats = torch.cat([norm_xy, conf * valid_j, vel], dim=-1)  # [B, T, M, 17, 5]
+    feats = feats.view(B, T, M, J * 5)  # [B, T, M, 85]
+
+    person_valid_mask = (has_person_frame.squeeze(-1).squeeze(-1).sum(dim=1) > 0).float()  # [B, M]
+    return feats, person_valid_mask
+
+
 class RobustPoseLSTM(nn.Module):
-    def __init__(self, input_dim=510, hidden_dim=128, num_layers=2, num_classes=1):
-        """
-        Khởi tạo mạng Pose-LSTM xử lý chuỗi khung xương thời gian.
-        
-        Args:
-            input_dim (int): Số lượng đặc trưng đầu vào cho 1 frame.
-                             Default = 510 (tương ứng 10 người * 17 khớp * 3 tọa độ [x, y, conf]).
-            hidden_dim (int): Số nút ẩn trong mỗi tầng LSTM (mặc định 128).
-            num_layers (int): Số tầng LSTM xếp chồng (mặc định 2 tầng).
-            num_classes (int): Số lớp đầu ra (1: Xác suất bạo lực [0.0 -> 1.0]).
-        """
+    """
+    Slot-invariant & scale/translation-normalized Pose-LSTM.
+    Encodes each person trajectory [T, 85] with a shared BiLSTM/LSTM, then pools
+    across valid people (Mean + Max) so slot ordering never affects predictions.
+    """
+
+    def __init__(self, joint_feat_dim: int = 85, hidden_dim: int = 128, num_layers: int = 2, num_classes: int = 1):
         super().__init__()
         self.hidden_dim = hidden_dim
         self.num_layers = num_layers
 
-        # =========================================================================
-        # TẤT CẢ TẦNG MẠNG BẮT BUỘC KHỞI TẠO CỐ ĐỊNH Ở HÀM __init__
-        # Giúp PyTorch đăng ký Parameter vào Optimizer và nạp file .pth chuẩn xác.
-        # =========================================================================
-        
-        # 1. Tầng chuẩn hóa BatchNorm1d cho đặc trưng khung xương đầu vào (510 features)
-        self.in_bn = nn.BatchNorm1d(input_dim)
-        
-        # 2. Mạng tuần hoàn LSTM xử lý mối quan hệ thời gian giữa các frame
+        self.in_norm = nn.LayerNorm(joint_feat_dim)
         self.lstm = nn.LSTM(
-            input_size=input_dim,
+            input_size=joint_feat_dim,
             hidden_size=hidden_dim,
             num_layers=num_layers,
-            batch_first=True,                 # Định dạng [Batch, Sequence_Len, Features]
-            dropout=0.3 if num_layers > 1 else 0.0
+            batch_first=True,
+            dropout=0.3 if num_layers > 1 else 0.0,
         )
-        
-        # 3. Tầng chuẩn hóa BatchNorm1d cho Vector đặc trưng ẩn đầu ra từ LSTM
-        self.out_bn = nn.BatchNorm1d(hidden_dim)
-        
-        # 4. Tầng Mạng Phân Loại (FC Classifier) nén về 1 điểm xác suất [0.0 -> 1.0]
+        self.out_norm = nn.LayerNorm(hidden_dim * 2)
         self.fc = nn.Sequential(
-            nn.Linear(hidden_dim, 64),
+            nn.Linear(hidden_dim * 2, 64),
             nn.ReLU(),
             nn.Dropout(0.3),
             nn.Linear(64, num_classes),
-            nn.Sigmoid()                     # Ép điểm về khoảng [0, 1]
         )
 
-    def forward(self, x):
-        """
-        Vòng lặp lan truyền tiến (Forward Pass).
-        
-        Đầu vào x có thể ở 2 dạng:
-        - Dạng 5D từ Đức: [Batch_size, T=16, Max_people=10, Joints=17, Coord=3]
-        - Dạng 3D đã gom: [Batch_size, T=16, Features=510]
-        """
-        batch_size, seq_len = x.size(0), x.size(1)
+    def forward(self, x: torch.Tensor, return_logits: bool = False) -> torch.Tensor:
+        # x: [B, T, M, 17, 3]
+        feats, person_mask = normalize_pose_tensor(x)  # [B, T, M, 85], [B, M]
+        B, T, M, F = feats.shape
 
-        # -------------------------------------------------------------------------
-        # BƯỚC 1: Tự động duỗi phẳng (Flatten) không gian 5D về 3D chuẩn
-        # Dạng gốc: [Batch, 16, 10, 17, 3] -> Dạng mới: [Batch, 16, 510]
-        # -------------------------------------------------------------------------
-        if x.dim() > 3:
-            x = x.view(batch_size, seq_len, -1)
+        # Process all M people independently with shared weights: [B*M, T, 85]
+        seq = feats.permute(0, 2, 1, 3).reshape(B * M, T, F)
+        seq = self.in_norm(seq)
+        lstm_out, _ = self.lstm(seq)  # [B*M, T, H]
+        person_repr = lstm_out[:, -1, :].view(B, M, self.hidden_dim)  # [B, M, H]
 
-        # -------------------------------------------------------------------------
-        # BƯỚC 2: Chuẩn hóa phân phối dữ liệu đầu vào bằng BatchNorm1d
-        # Lưu ý: BatchNorm1d trong PyTorch bắt buộc kênh đặc trưng ở vị trí thứ 2.
-        # Hoán đổi: [Batch, 16, 510] -> [Batch, 510, 16] -> BatchNorm -> [Batch, 16, 510]
-        # -------------------------------------------------------------------------
-        x = x.transpose(1, 2)
-        x = self.in_bn(x)
-        x = x.transpose(1, 2)
+        # Masked Mean + Max pooling across M people (permutation-invariant)
+        mask_exp = person_mask.unsqueeze(-1)  # [B, M, 1]
+        valid_count = mask_exp.sum(dim=1).clamp(min=1.0)
+        mean_pool = (person_repr * mask_exp).sum(dim=1) / valid_count
 
-        # -------------------------------------------------------------------------
-        # BƯỚC 3: Đẩy chuỗi 16 khung hình qua mạng tuần hoàn LSTM
-        # lstm_out shape: [Batch, 16, 128]
-        # -------------------------------------------------------------------------
-        lstm_out, _ = self.lstm(x)
+        neg_inf = torch.full_like(person_repr, -1e9)
+        max_pool = torch.where(mask_exp > 0, person_repr, neg_inf).max(dim=1).values
+        has_any = (person_mask.sum(dim=1, keepdim=True) > 0).float()
+        max_pool = max_pool * has_any
 
-        # -------------------------------------------------------------------------
-        # BƯỚC 4: Lấy Trạng Thái Ẩn (Hidden State) tại Cửa Sổ Cuối Cùng (Frame 16)
-        # Vì frame cuối cùng chứa thông tin tổng hợp của cả chuỗi chuyển động.
-        # out_feat shape: [Batch, 128]
-        # -------------------------------------------------------------------------
-        out_feat = lstm_out[:, -1, :]
-
-        # -------------------------------------------------------------------------
-        # BƯỚC 5: Chuẩn hóa đầu ra & Phân loại điểm rủi ro
-        # out_feat -> BatchNorm -> Fully Connected Layers -> Sigmoid -> [Batch, 1]
-        # -------------------------------------------------------------------------
-        out_feat = self.out_bn(out_feat)
-        score = self.fc(out_feat)
-
-        return score
+        pooled = self.out_norm(torch.cat([mean_pool, max_pool], dim=-1))  # [B, 2*H]
+        logits = self.fc(pooled)
+        if return_logits:
+            return logits
+        return torch.sigmoid(logits)

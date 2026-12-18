@@ -13,13 +13,19 @@ import cv2
 class MultiDatasetManager(Dataset):
     def __init__(self, metadata_path, split='train', num_frames=16, transform=None):
         """
-        Đọc metadata tổng hợp từ Đức để quản lý 3 tập dữ liệu lớn
+        Đọc metadata đã chuẩn hóa, bắt buộc lọc đúng split (train/val/test) để chống data leakage.
         """
         self.df = pd.read_csv(metadata_path)
-        # Lọc tập dữ liệu theo phân tách train/val từ cột hệ thống
-        if 'split' in self.df.columns:
+        if split is not None:
+            if 'split' not in self.df.columns:
+                raise ValueError(
+                    f"Metadata '{metadata_path}' missing 'split' column. "
+                    "Refusing to train/eval without explicit video-level train/val split."
+                )
             self.df = self.df[self.df['split'] == split].reset_index(drop=True)
-            
+            if len(self.df) == 0:
+                raise ValueError(f"No samples found for split='{split}' in '{metadata_path}'.")
+
         self.num_frames = num_frames
         self.transform = transform
         
