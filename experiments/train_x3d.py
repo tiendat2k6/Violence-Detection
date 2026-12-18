@@ -121,6 +121,8 @@ def main():
     criterion = nn.BCEWithLogitsLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
+    use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     best_val_acc = 0.0
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -132,11 +134,14 @@ def main():
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True).unsqueeze(1)
             optimizer.zero_grad()
-            logits = model(x, return_logits=True)
-            loss = criterion(logits, y)
-            loss.backward()
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                logits = model(x, return_logits=True)
+                loss = criterion(logits, y)
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             train_loss += loss.item()
         scheduler.step()
 
@@ -148,8 +153,9 @@ def main():
             for x, y in tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Val]"):
                 x = x.to(device, non_blocking=True)
                 y = y.to(device, non_blocking=True).unsqueeze(1)
-                logits = model(x, return_logits=True)
-                val_loss += criterion(logits, y).item()
+                with torch.amp.autocast("cuda", enabled=use_amp):
+                    logits = model(x, return_logits=True)
+                    val_loss += criterion(logits, y).item()
                 preds = (torch.sigmoid(logits) >= 0.5).float()
                 correct += (preds == y).sum().item()
                 total += y.size(0)
